@@ -1,8 +1,5 @@
 name: ci
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
   workflow_dispatch: {}
   # PR CI: /ci (pr.yml).
   workflow_call:
@@ -31,8 +28,8 @@ jobs:
   # read-only token that fetches it while that repo is private, and it reaches the build only as a
   # BuildKit secret. Fork PRs get no secrets, so /ci fails on them. The layers are saved to the
   # Actions cache (one scope per job).
-  # /ci (inputs.ref set) runs only `test`; arm64, parity, parity-ref and parity-arm64 run on main and
-  # on workflow_dispatch. On a push to main, `test` only warms the cache that /ci reads.
+  # Every job runs on /ci (pr.yml) and on workflow_dispatch. A push to main only warms the cache
+  # (ci-cache.yml).
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -65,24 +62,23 @@ jobs:
         with:
           context: .
           file: .github/ci/Dockerfile
-          # A push builds only the toolchain and crate fetch: the tests ran in /ci.
-          target: ${{ github.event_name == 'push' && 'toolchain' || 'ci' }}
+          target: ci
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=png-rs-test
-          # Only main and dispatch runs export; /ci only reads.
-          cache-to: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'type=gha,mode=max,scope=png-rs-test' || '' }}
+          # A /ci run only reads: the default branch saves the cache (ci-cache.yml, or a
+          # workflow_dispatch run here).
+          cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-test' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
 
   # The NEON filter tests on a native aarch64 runner, both PNG_SIMD tiers.
   arm64:
-    if: ${{ !inputs.ref }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
       - id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -105,7 +101,7 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=png-rs-arm64
-          cache-to: type=gha,mode=max,scope=png-rs-arm64
+          cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-arm64' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
 
@@ -114,12 +110,11 @@ jobs:
   # its private dependencies, for the byblos-oracle stage. The stage never fails on a diff: the
   # report is the build output, and the last step fails on its status file.
   parity:
-    if: ${{ !inputs.ref }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
       - id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -142,8 +137,11 @@ jobs:
           build-args: CORPUS_RUN=${{ github.run_id }}-${{ github.run_attempt }}
           push: false
           outputs: type=local,dest=parity-out
-          cache-from: type=gha,scope=png-rs-parity
-          cache-to: type=gha,mode=max,scope=png-rs-parity
+          # ci-cache.yml saves the toolchain stage in the test scope.
+          cache-from: |
+            type=gha,scope=png-rs-parity
+            type=gha,scope=png-rs-test
+          cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-parity' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
       - if: always()
@@ -158,12 +156,11 @@ jobs:
 
   # The x86_64 reference trees of the oracle on PngSuite (both profiles), for parity-arm64.
   parity-ref:
-    if: ${{ !inputs.ref }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
       - id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -185,8 +182,11 @@ jobs:
           target: x86-ref-out
           push: false
           outputs: type=local,dest=parity-ref
-          cache-from: type=gha,scope=png-rs-parity-ref
-          cache-to: type=gha,mode=max,scope=png-rs-parity-ref
+          # ci-cache.yml saves the toolchain stage in the test scope.
+          cache-from: |
+            type=gha,scope=png-rs-parity-ref
+            type=gha,scope=png-rs-test
+          cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-parity-ref' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
       # A tar file: upload-artifact refuses file names with some characters (such as `:`).
@@ -200,13 +200,12 @@ jobs:
   # The oracle built natively on an aarch64 runner, run on PngSuite (both profiles, both PNG_SIMD
   # tiers), compared with the x86_64 trees of parity-ref.
   parity-arm64:
-    if: ${{ !inputs.ref }}
     needs: parity-ref
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false }
+        with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: parity-ref-x86
@@ -234,7 +233,10 @@ jobs:
           build-contexts: x86ref=${{ runner.temp }}/x86ref
           push: false
           outputs: type=cacheonly
-          cache-from: type=gha,scope=png-rs-parity-arm64
-          cache-to: type=gha,mode=max,scope=png-rs-parity-arm64
+          # ci-cache.yml saves the toolchain stage in the arm64 scope.
+          cache-from: |
+            type=gha,scope=png-rs-parity-arm64
+            type=gha,scope=png-rs-arm64
+          cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-parity-arm64' || '' }}
           secrets: |
             gh_token=${{ steps.app.outputs.token }}
