@@ -8,13 +8,6 @@ on:
         description: PR head to test (set by pr.yml)
         type: string
         required: true
-      fork:
-        description: fork PR, which gets no secrets
-        type: boolean
-        required: true
-    secrets:
-      CI_READ_APP_KEY:
-        required: false
 permissions:
   contents: read
 concurrency:
@@ -24,9 +17,7 @@ concurrency:
 jobs:
   # The checks run inside .github/ci/Dockerfile, built with docker buildx on GitHub-hosted runners:
   # ubuntu-24.04 for x86_64 and ubuntu-24.04-arm (native, no emulator) for the arm64 jobs.
-  # The crate depends on dobbo-ca/deflate-rs by git rev; a read-only GitHub App mints a
-  # read-only token that fetches it while that repo is private, and it reaches the build only as a
-  # BuildKit secret. Fork PRs get no secrets, so /ci fails on them. The layers are saved to the
+  # The git dependencies are public, so no job needs a secret. The layers are saved to the
   # Actions cache (one scope per job).
   # Every job runs on /ci (pr.yml) and on workflow_dispatch. A push to main only warms the cache
   # (ci-cache.yml).
@@ -34,24 +25,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      # Fails, not skips: a skipped job would let /ci pass untested code.
-      - if: inputs.fork
-        run: |
-          echo "::error::a fork gets no deflate-rs token: push the reviewed commit to a branch here"
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: false
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          app-id: ${{ vars.CI_READ_APP_ID }}
-          private-key: ${{ secrets.CI_READ_APP_KEY }}
-          owner: dobbo-ca
-          repositories: deflate-rs
-          permission-contents: read
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
@@ -69,8 +47,6 @@ jobs:
           # A /ci run only reads: the default branch saves the cache (ci-cache.yml, or a
           # workflow_dispatch run here).
           cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-test' || '' }}
-          secrets: |
-            gh_token=${{ steps.app.outputs.token }}
 
   # The NEON filter tests on a native aarch64 runner, both PNG_SIMD tiers.
   arm64:
@@ -79,14 +55,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
-      - id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          app-id: ${{ vars.CI_READ_APP_ID }}
-          private-key: ${{ secrets.CI_READ_APP_KEY }}
-          owner: dobbo-ca
-          repositories: deflate-rs
-          permission-contents: read
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
@@ -102,12 +70,9 @@ jobs:
           outputs: type=cacheonly
           cache-from: type=gha,scope=png-rs-arm64
           cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-arm64' || '' }}
-          secrets: |
-            gh_token=${{ steps.app.outputs.token }}
 
   # libpng (C oracle), byblos-rs (the Go-profile reference) and examples/oracle.rs decode the same
-  # inputs; the output trees must be equal (tests/parity/run.sh). The token also covers byblos-rs and
-  # its private dependencies, for the byblos-oracle stage. The stage never fails on a diff: the
+  # inputs; the output trees must be equal (tests/parity/run.sh). The stage never fails on a diff: the
   # report is the build output, and the last step fails on its status file.
   parity:
     runs-on: ubuntu-24.04
@@ -115,14 +80,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
-      - id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          app-id: ${{ vars.CI_READ_APP_ID }}
-          private-key: ${{ secrets.CI_READ_APP_KEY }}
-          owner: dobbo-ca
-          repositories: byblos-rs,pdf-rs,jpeg-rs,deflate-rs
-          permission-contents: read
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
@@ -142,8 +99,6 @@ jobs:
             type=gha,scope=png-rs-parity
             type=gha,scope=png-rs-test
           cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-parity' || '' }}
-          secrets: |
-            gh_token=${{ steps.app.outputs.token }}
       - if: always()
         run: '[ ! -f parity-out/summary.md ] || cat parity-out/summary.md >> "$GITHUB_STEP_SUMMARY"'
       - if: always()
@@ -161,14 +116,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { lfs: false, ref: "${{ inputs.ref }}", persist-credentials: false }
-      - id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          app-id: ${{ vars.CI_READ_APP_ID }}
-          private-key: ${{ secrets.CI_READ_APP_KEY }}
-          owner: dobbo-ca
-          repositories: deflate-rs
-          permission-contents: read
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
@@ -187,8 +134,6 @@ jobs:
             type=gha,scope=png-rs-parity-ref
             type=gha,scope=png-rs-test
           cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-parity-ref' || '' }}
-          secrets: |
-            gh_token=${{ steps.app.outputs.token }}
       # A tar file: upload-artifact refuses file names with some characters (such as `:`).
       - run: tar -C parity-ref -cf parity-ref.tar .
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -211,14 +156,6 @@ jobs:
           name: parity-ref-x86
           path: ${{ runner.temp }}/x86ref-tar
       - run: mkdir -p "$RUNNER_TEMP/x86ref" && tar -C "$RUNNER_TEMP/x86ref" -xf "$RUNNER_TEMP/x86ref-tar/parity-ref.tar"
-      - id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          app-id: ${{ vars.CI_READ_APP_ID }}
-          private-key: ${{ secrets.CI_READ_APP_KEY }}
-          owner: dobbo-ca
-          repositories: deflate-rs
-          permission-contents: read
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         with:
           driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
@@ -238,5 +175,3 @@ jobs:
             type=gha,scope=png-rs-parity-arm64
             type=gha,scope=png-rs-arm64
           cache-to: ${{ github.event_name == 'workflow_dispatch' && 'type=gha,mode=max,scope=png-rs-parity-arm64' || '' }}
-          secrets: |
-            gh_token=${{ steps.app.outputs.token }}

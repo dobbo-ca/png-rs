@@ -18,5 +18,3 @@ No other crate, and no C code, in `[dependencies]` or `[build-dependencies]`:
   crate.
 - `libfuzzer-sys` is used only in the separate `tests/fuzz/` crate.
 - The byblos oracle in `tests/parity/byblos/` is its own Cargo crate with its own `Cargo.lock`.
-
-A git dependency on a private dobbo-ca repo needs the CI read token while that repo is private; see `.github/workflows/ci.yml`.

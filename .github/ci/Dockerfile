@@ -1,10 +1,7 @@
 # CI image: Rust runs here, built with docker buildx on GitHub-hosted runners (ubuntu-24.04 for
 # x86_64, ubuntu-24.04-arm for the native arm64 stages).
-# The crate depends on dobbo-ca/deflate-rs by git rev; a read-only GitHub App token fetches it while
-# that repo is private. Its fetch is the only step
-# of the crate stages that needs the GitHub App token, passed as the BuildKit secret `gh_token`
-# (never a build arg, never left in a layer); every later step runs offline. The fuzz crate's own
-# dependencies (libfuzzer-sys from crates.io) are fetched in the same step.
+# The crate depends on dobbo-ca/deflate-rs (public) by git rev. One step fetches it and the fuzz
+# crate's own dependencies (libfuzzer-sys from crates.io); every later step runs offline.
 # Every tool is installed in a stage before `COPY . .`, so a new commit does not install it again,
 # and the fetch runs from the manifests and lockfiles alone.
 FROM rust:1.99.1-bookworm AS toolchain
@@ -24,11 +21,8 @@ COPY Cargo.toml Cargo.lock ./
 COPY tests/fuzz/Cargo.toml tests/fuzz/Cargo.lock tests/fuzz/
 RUN mkdir -p src tests/fuzz/fuzz_targets && touch src/lib.rs \
     && for t in decode rows decoder_reuse read_info unfilter_simd threads; do touch tests/fuzz/fuzz_targets/$t.rs; done
-RUN --mount=type=secret,id=gh_token \
-    git config --global url."https://x-access-token:$(cat /run/secrets/gh_token)@github.com/".insteadOf "https://github.com/" \
-    && CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked \
-    && CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked --manifest-path tests/fuzz/Cargo.toml \
-    && git config --global --unset-all url."https://x-access-token:$(cat /run/secrets/gh_token)@github.com/".insteadOf \
+RUN cargo fetch --locked \
+    && cargo fetch --locked --manifest-path tests/fuzz/Cargo.toml \
     && rm -rf src tests/fuzz/fuzz_targets
 
 FROM toolchain AS src
@@ -80,16 +74,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev l
 COPY tests/parity/c /c
 RUN gcc -O2 -Wall -static -o /usr/local/bin/pngoracle /c/pngoracle.c -lpng -lz -lm
 
-# byblos-rs (Go-parity reference of the Go profile) and its private dependencies. Own token scope
-# (byblos-rs, pdf-rs, jpeg-rs, deflate-rs), so the job that builds this stage mints a wider token.
+# byblos-rs (Go-parity reference of the Go profile) and its dependencies.
 # Copies tests/parity/byblos only.
 FROM rust:1.99.1-bookworm AS byblos-oracle
 WORKDIR /byblos
 COPY tests/parity/byblos .
-RUN --mount=type=secret,id=gh_token \
-    git config --global url."https://x-access-token:$(cat /run/secrets/gh_token)@github.com/".insteadOf "https://github.com/" \
-    && CARGO_NET_GIT_FETCH_WITH_CLI=true cargo fetch --locked \
-    && git config --global --unset-all url."https://x-access-token:$(cat /run/secrets/gh_token)@github.com/".insteadOf
+RUN cargo fetch --locked
 RUN --mount=type=cache,id=png-rs-target-byblos,sharing=locked,target=/byblos/target \
     find . -name '*.rs' -exec touch {} + \
     && CARGO_NET_OFFLINE=true cargo build --locked --release \
