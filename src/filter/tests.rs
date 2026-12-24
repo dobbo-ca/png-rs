@@ -54,9 +54,6 @@ fn tier_equals_scalar() {
                         assert!(unfilter_scalar(filter, bpp, &mut a, &prev));
                         assert!(unfilter_simd(filter, bpp, &mut b, &prev));
                         assert_eq!(a, b, "filter {filter} bpp {bpp} len {len} mode {mode}");
-                        let mut c = cur.clone();
-                        assert!(unfilter(filter, bpp, &mut c, &prev));
-                        assert_eq!(a, c);
                     }
                 }
             }
@@ -84,7 +81,7 @@ fn first_row() {
 fn rejects_bad_arguments() {
     let mut row = [1u8, 2, 3, 4];
     let prev = [0u8; 4];
-    for f in [unfilter_scalar, unfilter_simd, unfilter] {
+    for f in [unfilter_scalar, unfilter_simd] {
         assert!(!f(5, 1, &mut row, &prev));
         assert!(!f(255, 1, &mut row, &prev));
         assert!(!f(1, 0, &mut row, &prev));
@@ -98,18 +95,18 @@ fn rejects_bad_arguments() {
 fn known_values() {
     // Sub, bpp 1: running sum.
     let mut r = [1u8, 1, 1, 255];
-    assert!(unfilter(1, 1, &mut r, &[0; 4]));
+    assert!(unfilter_simd(1, 1, &mut r, &[0; 4]));
     assert_eq!(r, [1, 2, 3, 2]);
     // Up.
     let mut r = [1u8, 2, 3];
-    assert!(unfilter(2, 1, &mut r, &[10, 20, 255]));
+    assert!(unfilter_simd(2, 1, &mut r, &[10, 20, 255]));
     assert_eq!(r, [11, 22, 2]);
     // Average, bpp 1: [10, 10 + (10 + 4) / 2].
     let mut r = [10u8, 10];
-    assert!(unfilter(3, 1, &mut r, &[0, 4]));
+    assert!(unfilter_simd(3, 1, &mut r, &[0, 4]));
     assert_eq!(r, [10, 17]);
     // Paeth, bpp 1: a = 5, b = 5, c = 0 -> pa = 5, pb = 5, pc = 10: a.
     let mut r = [5u8, 1];
-    assert!(unfilter(4, 1, &mut r, &[5, 5]));
+    assert!(unfilter_simd(4, 1, &mut r, &[5, 5]));
     assert_eq!(r, [10, 11]);
 }

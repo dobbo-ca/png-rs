@@ -120,12 +120,7 @@ pub(crate) fn tier() -> &'static str {
     resolved().0
 }
 
-/// [`unfilter_scalar`] on the dispatched tier.
+/// [`unfilter_scalar`] on the dispatched tier: what the decoder calls.
 pub(crate) fn unfilter_simd(filter: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
     (resolved().1)(filter, bpp, cur, prev)
-}
-
-/// What the decoder calls: the dispatched tier.
-pub(crate) fn unfilter(filter: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
-    unfilter_simd(filter, bpp, cur, prev)
 }

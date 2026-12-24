@@ -245,7 +245,7 @@ against `max_alloc` for several values, and a thread counter for `max_threads` (
   or image-rs/png `src/filter.rs` (MIT/Apache).
 - `x86_io.rs` / `neon_io.rs`: the only `unsafe`: `load128(&[u8;16])`, `store128(&mut [u8;16])`
   etc., `#[allow(unsafe_code)]` module, SAFETY comments.
-- `mod.rs`: `unfilter(filter, bpp, cur, prev) -> bool` (false: unknown filter type, bpp not in
+- `mod.rs`: `unfilter_simd(filter, bpp, cur, prev) -> bool` (false: unknown filter type, bpp not in
   1..=8, or `cur.len() != prev.len()`), dispatch resolved once in a `OnceLock<fn>`;
   env `PNG_SIMD=scalar` forces scalar. The dispatch fn per tier is the only other `unsafe`.
 - Cross-tier tests (`src/filter/tests.rs`): xorshift inputs, lengths 0, 1, bpp-1, bpp, 15, 16,
