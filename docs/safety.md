@@ -27,7 +27,7 @@ functions and contain no `unsafe`. `src/filter/scalar.rs` is always compiled and
 
 ## Kernel checks
 
-- `unfilter(filter, bpp, cur, prev)` returns `false` for an unknown filter type, `bpp` outside
+- `unfilter_simd(filter, bpp, cur, prev)` returns `false` for an unknown filter type, `bpp` outside
   1..=8, or `cur.len() != prev.len()`; the checks are in safe code before any kernel runs.
 - Cross-tier tests compare each tier with scalar, bit for bit, on xorshift inputs of many lengths
   (0, 1, bpp-1, bpp, 15, 16, 17, 31, 32, 33, 1000), every filter, bpp 1..=8.

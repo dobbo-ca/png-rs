@@ -11,8 +11,11 @@ publish = false
 [dependencies]
 deflate = { git = "https://github.com/dobbo-ca/deflate-rs", rev = "211232f521f4378efd74f224df2fc05213cec94a" }
 
-# The tests decode whole images; the dependencies run optimised under `cargo test`, this crate
-# keeps overflow checks and debug assertions.
+# The tests decode whole images: under `cargo test` the dependencies run at opt-level 2 and this
+# crate at opt-level 1, with overflow checks and debug assertions on.
+[profile.dev]
+opt-level = 1
+
 [profile.dev.package."*"]
 opt-level = 2
 

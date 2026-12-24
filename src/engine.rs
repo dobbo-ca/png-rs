@@ -4,7 +4,7 @@
 
 use crate::crc::update as crc_update;
 use crate::error::Error;
-use crate::filter::unfilter;
+use crate::filter::unfilter_simd;
 use crate::info::{Format, Header, Info, Profile};
 use crate::ledger::{Held, Ledger, zeroed};
 use crate::limits::Limits;
@@ -244,7 +244,7 @@ impl<'d> Eng<'d> {
         let Some((&mut filter, cdat)) = cur.split_first_mut() else {
             return Err(Error::Format("row buffer"));
         };
-        if !unfilter(filter, self.bpp, cdat, pdat) {
+        if !unfilter_simd(filter, self.bpp, cdat, pdat) {
             return Err(Error::Format("bad filter type"));
         }
         emit(&self.conv, &self.info.header, p, y, cdat, dst, &mut sc.tmp);
@@ -529,7 +529,7 @@ impl<'d> Eng<'d> {
                 let Some(pdat) = pdat else {
                     return Ok(false);
                 };
-                if !unfilter(filter, self.bpp, cdat, pdat) {
+                if !unfilter_simd(filter, self.bpp, cdat, pdat) {
                     return Ok(false);
                 }
                 let dst = if hdr.interlaced {

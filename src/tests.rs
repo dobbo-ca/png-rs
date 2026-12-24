@@ -136,7 +136,7 @@ fn paeth_matches_the_spec() {
             let prev: Vec<u8> = (0..32).map(|_| next()).collect();
             let raw: Vec<u8> = (0..32).map(|_| next()).collect();
             let mut got = raw.clone();
-            assert!(crate::filter::unfilter(4, bpp, &mut got, &prev));
+            assert!(crate::filter::unfilter_simd(4, bpp, &mut got, &prev));
             let mut want = raw.clone();
             for i in 0..want.len() {
                 let (a, c) = if i >= bpp {
