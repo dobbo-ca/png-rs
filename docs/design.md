@@ -28,7 +28,7 @@ with the output formats below and its `pdf::Mem` with the crate's own ledger.
 
 ## Crate
 
-- Package `png`, repo `dobbo-ca/png-rs`, edition 2024, `rust-toolchain.toml` channel `1.99.1`
+- Package `png`, repo `dobbo-ca/png-rs`, edition 2024, `rust-toolchain.toml` channel `1.101.0`
   with `rustfmt`, `clippy`. `license = "Apache-2.0"`, `publish = false`.
 - Only dependency: `deflate = { git = "https://github.com/dobbo-ca/deflate-rs", rev = "<sha>" }`.
 - Release profile `codegen-units = 1`. `[profile.dev.package."*"] opt-level = 2`.
