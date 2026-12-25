@@ -5,7 +5,7 @@ Adam7 interlacing, and the ancillary chunks (tRNS, gAMA, cHRM, sRGB, iCCP, cICP,
 into either the stored sample layout or 8 bits per sample. The decode flow comes from the byblos-rs
 PNG reader (itself a port of Go 1.27 `image/png`), so errors and output match it. A second
 profile follows libpng's lenient defaults. Pure Rust, no C dependency; the only `unsafe` is the
-SIMD filter dispatch and its load/store helpers. Apache-2.0; see `NOTICE`.
+SIMD filter and CRC-32 dispatch and the filter load/store helpers. Apache-2.0; see `NOTICE`.
 
 Dependency: `png = { git = "https://github.com/dobbo-ca/png-rs", rev = "3466cdf471854192bbdf530e8f71455394468534" }`
 
