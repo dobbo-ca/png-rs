@@ -358,13 +358,23 @@ pub(crate) fn convert_flat(c: &Conv, raw: &[u8], n: usize, rb: usize, dst: &mut 
 
 /// Copies the pixels of `src` (`bpp` bytes each) into `dst` at pixel x0, x0 + dx, x0 + 2 dx, ...
 pub(crate) fn scatter_bytes(src: &[u8], bpp: usize, dst: &mut [u8], x0: usize, dx: usize) {
-    if bpp == 0 {
-        return;
+    // A fixed size per pixel: a copy of a run-time length is a `memcpy` call for every pixel.
+    match bpp {
+        1 => scatter::<1>(src, dst, x0, dx),
+        2 => scatter::<2>(src, dst, x0, dx),
+        3 => scatter::<3>(src, dst, x0, dx),
+        4 => scatter::<4>(src, dst, x0, dx),
+        6 => scatter::<6>(src, dst, x0, dx),
+        8 => scatter::<8>(src, dst, x0, dx),
+        _ => {}
     }
-    for (i, px) in src.chunks_exact(bpp).enumerate() {
-        let start = (x0 + i * dx) * bpp;
-        if let Some(d) = dst.get_mut(start..start + bpp) {
-            d.copy_from_slice(px);
+}
+
+fn scatter<const B: usize>(src: &[u8], dst: &mut [u8], x0: usize, dx: usize) {
+    let (dst, _) = dst.as_chunks_mut::<B>();
+    for (i, px) in src.as_chunks::<B>().0.iter().enumerate() {
+        if let Some(d) = dst.get_mut(x0 + i * dx) {
+            *d = *px;
         }
     }
 }
