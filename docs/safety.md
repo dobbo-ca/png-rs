@@ -20,7 +20,11 @@ The crate root has `#![deny(unsafe_code, unsafe_op_in_unsafe_fn, clippy::undocum
    present. The tier is resolved once in a `OnceLock`. `PNG_SIMD=scalar` forces the scalar tier.
 2. IO helpers (`src/filter/x86_io.rs`, `src/filter/neon_io.rs`): small load and store helpers such
    as `load128(&[u8; 16])` and `store128(&mut [u8; 16])`. The array reference type proves the
-   bounds; callers get the arrays from slices in safe code. 3. CRC dispatch (`src/crc.rs`): one block per architecture that calls the `#[target_feature]` CRC-32 kernel (PCLMULQDQ folding on x86_64, the CRC instructions on aarch64) right after detecting the feature. The kernels take slices and array references and are safe code. `PNG_SIMD=scalar` keeps the tables, which a test compares with the dispatched code over every length up to 1023.
+   bounds; callers get the arrays from slices in safe code.
+3. CRC dispatch (`src/crc.rs`): one block per architecture that calls the `#[target_feature]`
+   CRC-32 kernel (PCLMULQDQ folding on x86_64, the CRC instructions on aarch64) right after
+   detecting the feature. The kernels are safe code. `PNG_SIMD=scalar` keeps the tables, which a
+   test compares with the dispatched code over every length up to 1023.
 
 The SIMD kernels (`src/filter/x86.rs`, `src/filter/neon.rs`) are safe `#[target_feature]`
 functions and contain no `unsafe`. `src/filter/scalar.rs` is always compiled and is the reference.
