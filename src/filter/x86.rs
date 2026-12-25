@@ -1,12 +1,12 @@
 //! AVX2 kernels (128-bit lanes). Safe `#[target_feature(enable = "avx2")]` fns with no `unsafe`;
 //! memory is reached through `x86_io` on array references. Up is wide; Sub is a prefix sum per
-//! 16-byte block; Average and Paeth are per pixel; those three for bpp 3 and 4 only. Every other
-//! case calls scalar.
+//! 16-byte block; Average and Paeth are per pixel (in `narrow` for 1 and 2 byte pixels). Only
+//! filter 0 and bpp 5 or 7 (which PNG does not have) call scalar.
 //!
 //! Structure after libpng `intel/filter_sse2_intrinsics.c` (libpng licence, permissive); Paeth
 //! is the 16-bit-lane form of the same selection and is bit-exact with `scalar::paeth`.
-use super::scalar;
 use super::x86_io::{load128, store128};
+use super::{narrow, scalar};
 use super::{shift_mask, tile_mask};
 use std::arch::x86_64::*;
 
@@ -15,27 +15,44 @@ use std::arch::x86_64::*;
 pub(super) fn unfilter(filter: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) {
     match (filter, bpp) {
         (2, _) => up(cur, prev),
+        (1, 1) => sub::<1>(cur),
+        (1, 2) => sub::<2>(cur),
         (1, 3) => sub::<3>(cur),
         (1, 4) => sub::<4>(cur),
-        (3, 3) => avg::<3>(cur, prev),
-        (3, 4) => avg::<4>(cur, prev),
-        (4, 3) => paeth::<3>(cur, prev),
-        (4, 4) => paeth::<4>(cur, prev),
+        (1, 6) => sub::<6>(cur),
+        (1, 8) => sub::<8>(cur),
+        (3, 1) => narrow::avg::<1>(cur, prev),
+        (3, 2) => narrow::avg::<2>(cur, prev),
+        (3, 3) => avg_n::<3, 4>(cur, prev),
+        (3, 4) => avg_n::<4, 4>(cur, prev),
+        (3, 6) => avg_n::<6, 8>(cur, prev),
+        (3, 8) => avg_n::<8, 8>(cur, prev),
+        (4, 1) => narrow::paeth::<1>(cur, prev),
+        (4, 2) => narrow::paeth::<2>(cur, prev),
+        (4, 3) => paeth_n::<3, 4>(cur, prev),
+        (4, 4) => paeth_n::<4, 4>(cur, prev),
+        (4, 6) => paeth_n::<6, 8>(cur, prev),
+        (4, 8) => paeth_n::<8, 8>(cur, prev),
         _ => scalar::run(filter, bpp, cur, prev, 0),
     }
 }
 
+/// A pixel of at most eight bytes in the low lanes.
 #[inline]
 #[target_feature(enable = "avx2")]
-fn ld4(a: &[u8; 4]) -> __m128i {
-    _mm_cvtsi32_si128(u32::from_le_bytes(*a).cast_signed())
+fn ld<const N: usize>(a: &[u8; N]) -> __m128i {
+    let mut w = [0u8; 8];
+    for (d, s) in w.iter_mut().zip(a) {
+        *d = *s;
+    }
+    _mm_cvtsi64_si128(u64::from_le_bytes(w).cast_signed())
 }
 
 /// Stores the low `B` bytes of `v` at `cur[i..]`.
 #[inline]
 #[target_feature(enable = "avx2")]
 fn st<const B: usize>(cur: &mut [u8], i: usize, v: __m128i) {
-    let b = _mm_cvtsi128_si32(v).cast_unsigned().to_le_bytes();
+    let b = _mm_cvtsi128_si64(v).cast_unsigned().to_le_bytes();
     if let Some(d) = cur.get_mut(i..i + B) {
         for (d, s) in d.iter_mut().zip(b) {
             *d = s;
@@ -62,6 +79,7 @@ fn sub<const B: usize>(cur: &mut [u8]) {
     let m1 = load128(&const { shift_mask(B) });
     let m2 = load128(&const { shift_mask(2 * B) });
     let m3 = load128(&const { shift_mask(4 * B) });
+    let m4 = load128(&const { shift_mask(8 * B) });
     let tile = load128(&const { tile_mask(16 / B * B - B, B) });
     let mut acc = _mm_setzero_si128();
     let mut i = 0;
@@ -71,6 +89,9 @@ fn sub<const B: usize>(cur: &mut [u8]) {
         x = _mm_add_epi8(x, _mm_shuffle_epi8(x, m2));
         if B * 4 < 16 {
             x = _mm_add_epi8(x, _mm_shuffle_epi8(x, m3));
+        }
+        if B * 8 < 16 {
+            x = _mm_add_epi8(x, _mm_shuffle_epi8(x, m4));
         }
         x = _mm_add_epi8(x, _mm_shuffle_epi8(acc, tile));
         acc = x;
@@ -87,15 +108,15 @@ fn sub<const B: usize>(cur: &mut [u8]) {
 }
 
 #[target_feature(enable = "avx2")]
-fn avg<const B: usize>(cur: &mut [u8], prev: &[u8]) {
+fn avg_n<const B: usize, const N: usize>(cur: &mut [u8], prev: &[u8]) {
     let ones = _mm_set1_epi8(1);
     let mut left = _mm_setzero_si128();
     let mut i = 0;
     while let (Some(x), Some(u)) = (
-        cur.get(i..).and_then(|s| s.first_chunk::<4>()),
-        prev.get(i..).and_then(|s| s.first_chunk::<4>()),
+        cur.get(i..).and_then(|s| s.first_chunk::<N>()),
+        prev.get(i..).and_then(|s| s.first_chunk::<N>()),
     ) {
-        let (xv, uv) = (ld4(x), ld4(u));
+        let (xv, uv) = (ld(x), ld(u));
         // floor((left + up) / 2): the rounding-up average minus the carry bit.
         let avg = _mm_sub_epi8(
             _mm_avg_epu8(left, uv),
@@ -116,17 +137,17 @@ fn le(x: __m128i, y: __m128i) -> __m128i {
 }
 
 #[target_feature(enable = "avx2")]
-fn paeth<const B: usize>(cur: &mut [u8], prev: &[u8]) {
+fn paeth_n<const B: usize, const N: usize>(cur: &mut [u8], prev: &[u8]) {
     let zero = _mm_setzero_si128();
     let ff = _mm_set1_epi16(0xff);
     let (mut aw, mut cw) = (zero, zero);
     let mut i = 0;
     while let (Some(x), Some(p)) = (
-        cur.get(i..).and_then(|s| s.first_chunk::<4>()),
-        prev.get(i..).and_then(|s| s.first_chunk::<4>()),
+        cur.get(i..).and_then(|s| s.first_chunk::<N>()),
+        prev.get(i..).and_then(|s| s.first_chunk::<N>()),
     ) {
-        let xw = _mm_unpacklo_epi8(ld4(x), zero);
-        let bw = _mm_unpacklo_epi8(ld4(p), zero);
+        let xw = _mm_unpacklo_epi8(ld(x), zero);
+        let bw = _mm_unpacklo_epi8(ld(p), zero);
         let pa_s = _mm_sub_epi16(bw, cw);
         let pb_s = _mm_sub_epi16(aw, cw);
         let pc = _mm_abs_epi16(_mm_add_epi16(pa_s, pb_s));

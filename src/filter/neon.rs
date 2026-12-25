@@ -1,12 +1,12 @@
 //! NEON kernels, the same shapes as `x86.rs`. Safe `#[target_feature(enable = "neon")]` fns with
 //! no `unsafe`; 16-byte memory access goes through `neon_io` on array references. Up is wide;
-//! Sub is a prefix sum per 16-byte block; Average and Paeth are per pixel; those three for bpp
-//! 3 and 4 only. Every other case calls scalar.
+//! Sub is a prefix sum per 16-byte block; Average and Paeth are per pixel (in `narrow` for 1 and
+//! 2 byte pixels). Only filter 0 and bpp 5 or 7 (which PNG does not have) call scalar.
 //!
 //! Structure after libpng `arm/filter_neon_intrinsics.c` (libpng licence, permissive); Paeth is
 //! the 16-bit-lane form of the same selection and is bit-exact with `scalar::paeth`.
 use super::neon_io::{load128, store128};
-use super::scalar;
+use super::{narrow, scalar};
 use super::{shift_mask, tile_mask};
 use std::arch::aarch64::*;
 
@@ -15,28 +15,44 @@ use std::arch::aarch64::*;
 pub(super) fn unfilter(filter: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) {
     match (filter, bpp) {
         (2, _) => up(cur, prev),
+        (1, 1) => sub::<1>(cur),
+        (1, 2) => sub::<2>(cur),
         (1, 3) => sub::<3>(cur),
         (1, 4) => sub::<4>(cur),
-        (3, 3) => avg::<3>(cur, prev),
-        (3, 4) => avg::<4>(cur, prev),
-        (4, 3) => paeth::<3>(cur, prev),
-        (4, 4) => paeth::<4>(cur, prev),
+        (1, 6) => sub::<6>(cur),
+        (1, 8) => sub::<8>(cur),
+        (3, 1) => narrow::avg::<1>(cur, prev),
+        (3, 2) => narrow::avg::<2>(cur, prev),
+        (3, 3) => avg_n::<3, 4>(cur, prev),
+        (3, 4) => avg_n::<4, 4>(cur, prev),
+        (3, 6) => avg_n::<6, 8>(cur, prev),
+        (3, 8) => avg_n::<8, 8>(cur, prev),
+        (4, 1) => narrow::paeth::<1>(cur, prev),
+        (4, 2) => narrow::paeth::<2>(cur, prev),
+        (4, 3) => paeth_n::<3, 4>(cur, prev),
+        (4, 4) => paeth_n::<4, 4>(cur, prev),
+        (4, 6) => paeth_n::<6, 8>(cur, prev),
+        (4, 8) => paeth_n::<8, 8>(cur, prev),
         _ => scalar::run(filter, bpp, cur, prev, 0),
     }
 }
 
-/// Four bytes in the low lanes of a 64-bit vector.
+/// A pixel of at most eight bytes in the low lanes of a 64-bit vector.
 #[inline]
 #[target_feature(enable = "neon")]
-fn ld4(a: &[u8; 4]) -> uint8x8_t {
-    vcreate_u8(u64::from(u32::from_le_bytes(*a)))
+fn ld<const N: usize>(a: &[u8; N]) -> uint8x8_t {
+    let mut w = [0u8; 8];
+    for (d, s) in w.iter_mut().zip(a) {
+        *d = *s;
+    }
+    vcreate_u8(u64::from_le_bytes(w))
 }
 
 /// Stores the low `B` bytes of `v` at `cur[i..]`.
 #[inline]
 #[target_feature(enable = "neon")]
 fn st<const B: usize>(cur: &mut [u8], i: usize, v: uint8x8_t) {
-    let b = vget_lane_u32::<0>(vreinterpret_u32_u8(v)).to_le_bytes();
+    let b = vget_lane_u64::<0>(vreinterpret_u64_u8(v)).to_le_bytes();
     if let Some(d) = cur.get_mut(i..i + B) {
         for (d, s) in d.iter_mut().zip(b) {
             *d = s;
@@ -63,6 +79,7 @@ fn sub<const B: usize>(cur: &mut [u8]) {
     let m1 = load128(&const { shift_mask(B) });
     let m2 = load128(&const { shift_mask(2 * B) });
     let m3 = load128(&const { shift_mask(4 * B) });
+    let m4 = load128(&const { shift_mask(8 * B) });
     let tile = load128(&const { tile_mask(16 / B * B - B, B) });
     let mut acc = vdupq_n_u8(0);
     let mut i = 0;
@@ -72,6 +89,9 @@ fn sub<const B: usize>(cur: &mut [u8]) {
         x = vaddq_u8(x, vqtbl1q_u8(x, m2));
         if B * 4 < 16 {
             x = vaddq_u8(x, vqtbl1q_u8(x, m3));
+        }
+        if B * 8 < 16 {
+            x = vaddq_u8(x, vqtbl1q_u8(x, m4));
         }
         x = vaddq_u8(x, vqtbl1q_u8(acc, tile));
         acc = x;
@@ -88,14 +108,14 @@ fn sub<const B: usize>(cur: &mut [u8]) {
 }
 
 #[target_feature(enable = "neon")]
-fn avg<const B: usize>(cur: &mut [u8], prev: &[u8]) {
+fn avg_n<const B: usize, const N: usize>(cur: &mut [u8], prev: &[u8]) {
     let mut left = vdup_n_u8(0);
     let mut i = 0;
     while let (Some(x), Some(u)) = (
-        cur.get(i..).and_then(|s| s.first_chunk::<4>()),
-        prev.get(i..).and_then(|s| s.first_chunk::<4>()),
+        cur.get(i..).and_then(|s| s.first_chunk::<N>()),
+        prev.get(i..).and_then(|s| s.first_chunk::<N>()),
     ) {
-        let (xv, uv) = (ld4(x), ld4(u));
+        let (xv, uv) = (ld(x), ld(u));
         left = vadd_u8(xv, vhadd_u8(left, uv)); // vhadd: floor((a + b) / 2)
         st::<B>(cur, i, left);
         i += B;
@@ -110,16 +130,16 @@ fn widen(v: uint8x8_t) -> int16x8_t {
 }
 
 #[target_feature(enable = "neon")]
-fn paeth<const B: usize>(cur: &mut [u8], prev: &[u8]) {
+fn paeth_n<const B: usize, const N: usize>(cur: &mut [u8], prev: &[u8]) {
     let zero = vdupq_n_s16(0);
     let (mut aw, mut cw) = (zero, zero);
     let mut i = 0;
     while let (Some(x), Some(p)) = (
-        cur.get(i..).and_then(|s| s.first_chunk::<4>()),
-        prev.get(i..).and_then(|s| s.first_chunk::<4>()),
+        cur.get(i..).and_then(|s| s.first_chunk::<N>()),
+        prev.get(i..).and_then(|s| s.first_chunk::<N>()),
     ) {
-        let xw = widen(ld4(x));
-        let bw = widen(ld4(p));
+        let xw = widen(ld(x));
+        let bw = widen(ld(p));
         let pa = vabdq_s16(bw, cw);
         let pb = vabdq_s16(aw, cw);
         let pc = vabsq_s16(vaddq_s16(vsubq_s16(bw, cw), vsubq_s16(aw, cw)));
