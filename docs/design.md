@@ -239,8 +239,9 @@ against `max_alloc` for several values, and a thread counter for `max_threads` (
 - `scalar.rs`: the oracle; Sub, Up, Average, Paeth for bpp 1..=8 (bpp = bytes per complete
   pixel, min 1). Go's/byblos's Paeth.
 - `x86.rs` (AVX2 tier: `#[target_feature(enable = "avx2")]` safe kernels; 128-bit lanes are
-  fine inside) and `neon.rs` (aarch64): Up (wide), Sub/Average/Paeth for bpp 3 and 4 (and 6/8
-  if simple). Other cases call scalar. Port guide: libpng `intel/filter_sse2_intrinsics.c` and
+  fine inside) and `neon.rs` (aarch64): Up (wide), Sub/Average/Paeth for bpp 1, 2, 3, 4, 6
+  and 8 (`narrow.rs`: safe Average/Paeth for 1 and 2 byte pixels, shared by both tiers).
+  Other cases call scalar. Port guide: libpng `intel/filter_sse2_intrinsics.c` and
   `arm/filter_neon_intrinsics.c` (libpng licence, permissive: attribute in the file and NOTICE)
   or image-rs/png `src/filter.rs` (MIT/Apache).
 - `x86_io.rs` / `neon_io.rs`: the only `unsafe`: `load128(&[u8;16])`, `store128(&mut [u8;16])`

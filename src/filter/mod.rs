@@ -6,6 +6,8 @@
 //!
 //! The SIMD kernels follow the structure of libpng's `intel/filter_sse2_intrinsics.c` and
 //! `arm/filter_neon_intrinsics.c` (libpng licence); see NOTICE.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+mod narrow;
 mod scalar;
 
 #[cfg(target_arch = "aarch64")]
