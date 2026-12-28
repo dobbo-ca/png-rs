@@ -22,7 +22,8 @@ with the output formats below and its `pdf::Mem` with the crate's own ledger.
   `unimplemented`, `indexing_slicing` denied in non-test code; use `get`, iterators,
   `chunks_exact`, `split_at_checked`). `checked_*` arithmetic on every size from the input.
 - `#![deny(unsafe_code, unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]` at the root;
-  `#[allow(unsafe_code)]` only on the per-tier SIMD dispatch and the load/store helper modules. Kernels are safe `#[target_feature]` fns.
+  `#[allow(unsafe_code)]` only on the per-tier SIMD dispatch, the load/store helper modules and the
+  CRC dispatch (`src/crc.rs`). Kernels are safe `#[target_feature]` fns.
 - Bounded allocations: charge before allocate, `try_reserve_exact`, no `vec![0; n]` on an
   unchecked `n`.
 
@@ -239,15 +240,17 @@ against `max_alloc` for several values, and a thread counter for `max_threads` (
 - `scalar.rs`: the oracle; Sub, Up, Average, Paeth for bpp 1..=8 (bpp = bytes per complete
   pixel, min 1). Go's/byblos's Paeth.
 - `x86.rs` (AVX2 tier: `#[target_feature(enable = "avx2")]` safe kernels; 128-bit lanes are
-  fine inside) and `neon.rs` (aarch64): Up (wide), Sub/Average/Paeth for bpp 3 and 4 (and 6/8
-  if simple). Other cases call scalar. Port guide: libpng `intel/filter_sse2_intrinsics.c` and
+  fine inside) and `neon.rs` (aarch64): Up (wide), Sub/Average/Paeth for bpp 1, 2, 3, 4, 6
+  and 8 (`narrow.rs`: safe Average for 1 and 2 byte pixels and Paeth for 1, shared by both
+  tiers; Paeth for 2 byte pixels is a kernel on AVX2 and scalar on NEON).
+  Other cases call scalar. Port guide: libpng `intel/filter_sse2_intrinsics.c` and
   `arm/filter_neon_intrinsics.c` (libpng licence, permissive: attribute in the file and NOTICE)
   or image-rs/png `src/filter.rs` (MIT/Apache).
 - `x86_io.rs` / `neon_io.rs`: the only `unsafe`: `load128(&[u8;16])`, `store128(&mut [u8;16])`
   etc., `#[allow(unsafe_code)]` module, SAFETY comments.
 - `mod.rs`: `unfilter_simd(filter, bpp, cur, prev) -> bool` (false: unknown filter type, bpp not in
   1..=8, or `cur.len() != prev.len()`), dispatch resolved once in a `OnceLock<fn>`;
-  env `PNG_SIMD=scalar` forces scalar. The dispatch fn per tier is the only other `unsafe`.
+  env `PNG_SIMD=scalar` forces scalar. The dispatch fn per tier is the only other `unsafe` here.
 - Cross-tier tests (`src/filter/tests.rs`): xorshift inputs, lengths 0, 1, bpp-1, bpp, 15, 16,
   17, 31, 32, 33, 1000, every filter, bpp 1..=8, tier vs scalar bit-exact; x86_64 asserts AVX2
   detected, aarch64 asserts NEON.
