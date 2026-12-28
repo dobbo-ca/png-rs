@@ -1,7 +1,8 @@
 //! NEON kernels, the same shapes as `x86.rs`. Safe `#[target_feature(enable = "neon")]` fns with
 //! no `unsafe`; 16-byte memory access goes through `neon_io` on array references. Up is wide;
-//! Sub is a prefix sum per 16-byte block; Average and Paeth are per pixel (in `narrow` for 1 and
-//! 2 byte pixels). Only filter 0 and bpp 5 or 7 (which PNG does not have) call scalar.
+//! Sub is a prefix sum per 16-byte block; Average and Paeth are per pixel (in `narrow` for Average
+//! of 1 and 2 byte pixels and Paeth of 1 byte pixels). Only filter 0, Paeth at 2 byte pixels and
+//! bpp 5 or 7 (which PNG does not have) call scalar.
 //!
 //! Structure after libpng `arm/filter_neon_intrinsics.c` (libpng licence, permissive); Paeth is
 //! the 16-bit-lane form of the same selection and is bit-exact with `scalar::paeth`.
@@ -28,7 +29,8 @@ pub(super) fn unfilter(filter: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) {
         (3, 6) => avg_n::<6, 8>(cur, prev),
         (3, 8) => avg_n::<8, 8>(cur, prev),
         (4, 1) => narrow::paeth::<1>(cur, prev),
-        (4, 2) => narrow::paeth::<2>(cur, prev),
+        // Faster than a kernel or `narrow` here; the constants let the scalar loop specialise.
+        (4, 2) => scalar::run(4, 2, cur, prev, 0),
         (4, 3) => paeth_n::<3, 4>(cur, prev),
         (4, 4) => paeth_n::<4, 4>(cur, prev),
         (4, 6) => paeth_n::<6, 8>(cur, prev),

@@ -241,7 +241,8 @@ against `max_alloc` for several values, and a thread counter for `max_threads` (
   pixel, min 1). Go's/byblos's Paeth.
 - `x86.rs` (AVX2 tier: `#[target_feature(enable = "avx2")]` safe kernels; 128-bit lanes are
   fine inside) and `neon.rs` (aarch64): Up (wide), Sub/Average/Paeth for bpp 1, 2, 3, 4, 6
-  and 8 (`narrow.rs`: safe Average/Paeth for 1 and 2 byte pixels, shared by both tiers).
+  and 8 (`narrow.rs`: safe Average for 1 and 2 byte pixels and Paeth for 1, shared by both
+  tiers; Paeth for 2 byte pixels is a kernel on AVX2 and scalar on NEON).
   Other cases call scalar. Port guide: libpng `intel/filter_sse2_intrinsics.c` and
   `arm/filter_neon_intrinsics.c` (libpng licence, permissive: attribute in the file and NOTICE)
   or image-rs/png `src/filter.rs` (MIT/Apache).

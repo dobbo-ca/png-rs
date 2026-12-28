@@ -1,4 +1,4 @@
-//! Average and Paeth for pixels of one or two bytes (and any width), in safe code that both SIMD
+//! Average for pixels of one or two bytes and Paeth for one byte, in safe code that both SIMD
 //! tiers call: there is too little per pixel to fill a vector. The left and upper-left pixels stay
 //! in registers and the rows are walked as whole pixels, so there is no range check per byte.
 //! Bit-exact with `scalar`.
