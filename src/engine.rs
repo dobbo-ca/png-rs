@@ -24,6 +24,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// What deflate-rs's reader may use besides the output it hands out: its window and one step.
 pub(crate) const ZLIB_RESERVE: usize = 256 << 10;
 
+/// What deflate-rs documents as the least its reader needs (its window and one step).
+const ZLIB_FLOOR: usize = 100 << 10;
+
 /// The threaded path needs at least this much compressed IDAT data.
 pub(crate) const PAR_MIN: usize = 4 << 20;
 
@@ -182,8 +185,9 @@ impl<'d> Eng<'d> {
     }
 
     /// Sizes the row buffers (charged) for `fmt` and takes the share of the budget that the zlib
-    /// reader may use.
-    pub(crate) fn prepare(&mut self, fmt: Format) -> Result<(), Error> {
+    /// reader may use. `rows`: the caller is [`Rows`](crate::Rows), which keeps the merged image
+    /// of an interlaced file.
+    pub(crate) fn prepare(&mut self, fmt: Format, rows: bool) -> Result<(), Error> {
         let hdr = self.info.header;
         self.conv = Conv::new(self.info, fmt, self.prof);
         self.out_rb = self.info.row_bytes(fmt).ok_or(Error::AllocLimit)?;
@@ -194,11 +198,30 @@ impl<'d> Eng<'d> {
             .native_row_bytes(width)
             .and_then(|b| b.checked_add(1))
             .ok_or(Error::AllocLimit)?;
+        let tmp = if hdr.interlaced && fmt == Format::Eight {
+            self.out_rb
+        } else {
+            0
+        };
+        // The merged image is booked after the zlib share, so all of that share must be free.
+        let image_and_zlib = if rows && hdr.interlaced {
+            let height = height_of(&hdr).ok_or(Error::AllocLimit)?;
+            self.out_rb
+                .saturating_mul(height)
+                .saturating_add(ZLIB_RESERVE)
+        } else {
+            ZLIB_FLOOR
+        };
+        self.make_room(
+            row.saturating_mul(2)
+                .saturating_add(tmp)
+                .saturating_add(image_and_zlib),
+        );
         let ledger: &'d Ledger = self.ledger;
         zeroed(&mut self.sc.cur, row, ledger)?;
         zeroed(&mut self.sc.prev, row, ledger)?;
-        if hdr.interlaced && fmt == Format::Eight {
-            zeroed(&mut self.sc.tmp, self.out_rb, ledger)?;
+        if tmp > 0 {
+            zeroed(&mut self.sc.tmp, tmp, ledger)?;
         }
         // deflate-rs charges its window and output to its own `max_alloc`; give it a share of
         // ours, so that the peak stays under `limits.max_alloc`.

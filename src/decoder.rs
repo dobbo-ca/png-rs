@@ -135,7 +135,7 @@ impl Decoder {
         if out.len() < size {
             return Err(Error::BufferTooSmall);
         }
-        eng.prepare(fmt)?;
+        eng.prepare(fmt, false)?;
         if eng.try_parallel(out)? {
             return eng.finish_chunks();
         }
@@ -173,7 +173,7 @@ impl Decoder {
         } = self;
         let mut eng = Eng::new(data, pos, opts.profile, limits, cancel, ledger, info, sc, 0)?;
         eng.read_to_idat()?;
-        eng.prepare(fmt)?;
+        eng.prepare(fmt, true)?;
         let z = eng.start_zlib()?;
         let rb = eng.out_rb;
         Ok(Rows {

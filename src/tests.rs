@@ -1152,3 +1152,110 @@ fn reused_decoder_charges_kept_vectors() {
         assert_eq!(run(&mut dec, &tight, p), fresh_tight, "{p:?}");
     }
 }
+
+/// A 300x300 gray image of zeros, plain or Adam7.
+fn gray_300(il: u8) -> (Vec<u8>, Vec<u8>) {
+    let passes: &[(usize, usize, usize, usize)] = match il {
+        0 => &[(0, 0, 1, 1)],
+        _ => &[
+            (0, 0, 8, 8),
+            (4, 0, 8, 8),
+            (0, 4, 4, 8),
+            (2, 0, 4, 4),
+            (0, 2, 2, 4),
+            (1, 0, 2, 2),
+            (0, 1, 1, 2),
+        ],
+    };
+    let mut raw = Vec::new();
+    for &(xo, yo, xf, yf) in passes {
+        for _ in (yo..300).step_by(yf) {
+            raw.resize(raw.len() + 1 + (300 - xo).div_ceil(xf), 0);
+        }
+    }
+    (ihdr(300, 300, 8, 0, il), zlib(&raw))
+}
+
+#[test]
+fn go_profile_kept_metadata_never_fails_a_decode() {
+    let cancel = AtomicBool::new(false);
+    let o = opts(Profile::Go);
+    for il in [0, 1] {
+        let (hdr, idat) = gray_300(il);
+        let png = |extra: Option<&(&'static [u8; 4], Vec<u8>)>| {
+            let mut c = vec![(b"IHDR", hdr.clone())];
+            c.extend(extra.cloned());
+            c.extend([(b"IDAT", idat.clone()), (b"IEND", vec![])]);
+            build(&c)
+        };
+        let plain = png(None);
+        for n in [1_000, 60_000, 150_000, 250_000] {
+            for chunk in [
+                (b"tEXt", vec![b'a'; n]),
+                (b"eXIf", vec![b'I'; n]),
+                iccp_zeros(n),
+            ] {
+                let with = png(Some(&chunk));
+                for max_alloc in (1_000..800_000).step_by(7_000) {
+                    let l = Limits {
+                        max_alloc,
+                        ..limits()
+                    };
+                    let what = format!(
+                        "{} of {n}, max_alloc {max_alloc}, interlace {il}",
+                        String::from_utf8_lossy(chunk.0)
+                    );
+                    let run = |d: &[u8]| decode(d, Format::Eight, &o, &l, &cancel).map(|r| r.1);
+                    if let Ok(px) = run(&plain) {
+                        assert_eq!(run(&with), Ok(px), "decode: {what}");
+                    }
+                    let into = |d: &[u8]| {
+                        let mut out = vec![0u8; 90_000];
+                        Decoder::new()
+                            .decode_into(d, Format::Eight, &mut out, &o, &l, &cancel)
+                            .map(|_| ())
+                    };
+                    if into(&plain).is_ok() {
+                        assert_eq!(into(&with), Ok(()), "decode_into: {what}");
+                    }
+                    let rows = |d: &[u8]| {
+                        let mut dec = Decoder::new();
+                        let mut rows = dec.rows(d, Format::Eight, &o, &l, &cancel)?;
+                        let mut row = [0u8; 300];
+                        while rows.next_row(&mut row)?.is_some() {}
+                        Ok::<(), Error>(())
+                    };
+                    if rows(&plain).is_ok() {
+                        assert_eq!(rows(&with), Ok(()), "rows: {what}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn go_profile_drops_text_to_make_room_for_plte_and_trns() {
+    let png = |n: Option<usize>| {
+        let mut c = vec![(b"IHDR", ihdr(1, 1, 8, 3, 0))];
+        c.extend(n.map(|n| (b"tEXt", vec![b'a'; n])));
+        c.extend([
+            (b"PLTE", vec![7; 768]),
+            (b"tRNS", vec![7; 256]),
+            (b"IDAT", zlib(&[0, 0])),
+            (b"IEND", vec![]),
+        ]);
+        build(&c)
+    };
+    let l = Limits {
+        max_alloc: 100_000,
+        ..limits()
+    };
+    let o = opts(Profile::Go);
+    assert!(read_info(&png(None), &o, &l).is_ok());
+    for n in (97_000..99_000).step_by(16) {
+        let info = read_info(&png(Some(n)), &o, &l);
+        let kept = info.map(|i| (i.palette.len(), i.has_trns()));
+        assert_eq!(kept, Ok((256, true)), "tEXt of {n}");
+    }
+}

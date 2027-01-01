@@ -28,7 +28,9 @@
   today). Every kept text chunk counts at least 16 bytes, so empty chunks are bounded too. The
   Go profile does not inflate zTXt and iTXt at all (their raw data is kept); iCCP is inflated
   for `Info`, and a bad or over-limit profile is dropped. A memory limit hit while keeping an
-  ancillary chunk drops it in the Go profile; the Libpng profile returns `AllocLimit`.
+  ancillary chunk drops it in the Go profile; the Libpng profile returns `AllocLimit`. The Go
+  profile also drops what it has kept when the palette or the pixel buffers would not fit (see
+  docs/profiles.md).
 - The iCCP profile is inflated into a vector that grows in steps, each booked before it is
   allocated, and that stays booked while `Info` holds it. A pooled vector of an earlier call
   counts too; one that does not fit is freed. A dropped profile is freed and its booking given
