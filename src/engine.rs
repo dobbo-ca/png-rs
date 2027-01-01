@@ -210,7 +210,8 @@ impl<'d> Eng<'d> {
                 .saturating_mul(height)
                 .saturating_add(ZLIB_RESERVE)
         } else {
-            ZLIB_FLOOR
+            // The reader holds no more output than the inflated image, at least 4 KiB.
+            filtered_len(&hdr).map_or(ZLIB_FLOOR, |n| n.clamp(4096, ZLIB_FLOOR))
         };
         self.make_room(
             row.saturating_mul(2)

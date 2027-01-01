@@ -1235,6 +1235,27 @@ fn go_profile_kept_metadata_never_fails_a_decode() {
 }
 
 #[test]
+fn go_profile_keeps_the_text_of_a_small_image() {
+    // The inflate reader needs no more than the inflated image, not 100 KiB.
+    let cancel = AtomicBool::new(false);
+    let png = build(&[
+        (b"IHDR", ihdr(32, 32, 8, 0, 0)),
+        (b"tEXt", b"Title\0icon".to_vec()),
+        (b"IDAT", zlib(&[0; 33 * 32])),
+        (b"IEND", vec![]),
+    ]);
+    for max_alloc in [8_000, 16_000, 65_536, 104_000] {
+        let l = Limits {
+            max_alloc,
+            ..limits()
+        };
+        let (info, _) =
+            decode(&png, Format::Native, &opts(Profile::Go), &l, &cancel).expect("decode");
+        assert_eq!(info.text.len(), 1, "max_alloc {max_alloc}");
+    }
+}
+
+#[test]
 fn go_profile_drops_text_to_make_room_for_plte_and_trns() {
     let png = |n: Option<usize>| {
         let mut c = vec![(b"IHDR", ihdr(1, 1, 8, 3, 0))];

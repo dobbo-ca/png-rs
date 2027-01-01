@@ -28,9 +28,10 @@ same as before the IDAT chunk. It is the only way the Go profile's result depend
 besides `Error::AllocLimit`. The Libpng profile returns `Error::AllocLimit` in these cases.
 
 Metadata that was already kept can be dropped too, to make room for the pixels. If the palette, the
-tRNS alpha or the row buffers, the merged image of an interlaced `Rows` and the inflate reader
-(100 KiB; 256 KiB next to a merged image) do not fit in what is left of `max_alloc`, the Go profile
-frees all the text, eXIf and iCCP data it holds. So a Go decode that fits `max_alloc` without these
+tRNS alpha or the row buffers, the merged image of an interlaced `Rows` and the inflate reader (the
+size of the inflated image, from 4 KiB to 100 KiB; 256 KiB next to a merged image) do not fit in
+what is left of `max_alloc`, the Go profile frees all the text, eXIf and iCCP data it holds. So a Go
+decode that fits `max_alloc` without these
 chunks also fits with them.
 
 The Go profile keeps Go's chunk order checks, the 4096-byte buffered IDAT reader (so checksum and
