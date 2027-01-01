@@ -9,10 +9,10 @@ use crate::source::be32;
 use std::io::Read;
 use std::sync::atomic::AtomicBool;
 
-/// gAMA: the gamma times 100000. 0 and values over `i32::MAX` are invalid.
+/// gAMA: the gamma times 100000. As libpng 1.6.44, 16 to 625000000.
 pub(crate) fn gama(d: &[u8]) -> Option<u32> {
     let v = be32(d, 0);
-    (d.len() == 4 && v != 0 && v <= 0x7fff_ffff).then_some(v)
+    (d.len() == 4 && (16..=625_000_000).contains(&v)).then_some(v)
 }
 
 /// cHRM: white point, red, green, blue as x, y pairs times 100000. As libpng 1.5's check: the
@@ -87,20 +87,25 @@ pub(crate) fn icc_plausible(profile: &[u8]) -> bool {
     profile.len() >= 132 && usize::try_from(be32(profile, 0)).is_ok_and(|n| n == profile.len())
 }
 
+/// The place of the NUL that ends the keyword of a zTXt or iTXt chunk (1 to 79 bytes).
+fn keyword_end(d: &[u8]) -> Option<usize> {
+    d.iter().take(80).position(|&b| b == 0).filter(|&n| n > 0)
+}
+
 /// What a text chunk needs checked: `None` is an invalid chunk, `Some(None)` a valid one, and
 /// `Some(Some(z))` one that is valid if the zlib stream `z` inflates.
 pub(crate) fn text_parts(kind: TextKind, d: &[u8]) -> Option<Option<&[u8]>> {
     match kind {
         TextKind::Text => Some(None),
         TextKind::Ztxt => {
-            let nul = d.iter().position(|&b| b == 0)?;
+            let nul = keyword_end(d)?;
             match d.get(nul..)? {
                 [_, 0, z @ ..] => Some(Some(z)),
                 _ => None,
             }
         }
         TextKind::Itxt => {
-            let nul = d.iter().position(|&b| b == 0)?;
+            let nul = keyword_end(d)?;
             let [_, flag, method, rest @ ..] = d.get(nul..)? else {
                 return None;
             };

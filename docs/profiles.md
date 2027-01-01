@@ -27,6 +27,13 @@ be dropped there and kept with `max_threads = 1`. This is a documented limit-dep
 same as before the IDAT chunk. It is the only way the Go profile's result depends on `max_threads`
 besides `Error::AllocLimit`. The Libpng profile returns `Error::AllocLimit` in these cases.
 
+Metadata that was already kept can be dropped too, to make room for the pixels. If the palette, the
+tRNS alpha or the row buffers, the merged image of an interlaced `Rows` and the inflate reader (the
+size of the inflated image, from 4 KiB to 100 KiB; 256 KiB next to a merged image) do not fit in
+what is left of `max_alloc`, the Go profile frees all the text, eXIf and iCCP data it holds. So a Go
+decode that fits `max_alloc` without these
+chunks also fits with them.
+
 The Go profile keeps Go's chunk order checks, the 4096-byte buffered IDAT reader (so checksum and
 zlib errors come in Go's order), and the "too much pixel data" and "not enough pixel data" checks.
 
@@ -91,3 +98,7 @@ As libpng 1.6.44's `png_read_info` / `png_read_end` (`pngrutil.c`, `pngset.c`):
   alpha, or (indexed) before PLTE or longer than the palette. For an RGB image a PLTE that comes
   after the tRNS cancels the colour key (`num_trans = 0`): `Info::trns` still holds the chunk, but
   `Info::has_trns` is false and the Eight output has no alpha channel.
+- Two checks of chunks that only fill `Info` are looser than libpng 1.6.44. An iCCP profile is
+  kept if it has at least 132 bytes and its first four give its length; libpng also checks the rest
+  of the header and the tag table. cHRM is checked as libpng 1.5 does; 1.6.44 also drops end points
+  that it cannot invert.

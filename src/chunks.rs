@@ -51,6 +51,7 @@ impl Eng<'_> {
     fn set_palette(&mut self, t: &[u8]) -> Result<(), Error> {
         let n = t.len() / 3;
         self.info.palette.clear();
+        self.make_room(n * 3);
         // Booked every call, kept capacity or not, so a reused decoder charges as a fresh one.
         self.ledger.reserve(n * 3)?;
         self.info
@@ -65,6 +66,7 @@ impl Eng<'_> {
 
     /// Keeps the tRNS alpha values `t`.
     fn set_alpha(&mut self, t: &[u8]) -> Result<(), Error> {
+        self.make_room(t.len());
         self.ledger.reserve(t.len())?;
         let mut v = self.sc.pool.take(t.len());
         v.try_reserve_exact(t.len())
@@ -72,6 +74,28 @@ impl Eng<'_> {
         v.extend_from_slice(t);
         self.info.trns = Some(Trns::Alpha(v));
         Ok(())
+    }
+
+    /// Go profile: ancillary data never fails a decode. If less than `need` bytes of the budget
+    /// are left, the metadata kept so far is freed and its booking given back.
+    pub(crate) fn make_room(&mut self, need: usize) {
+        if self.prof != Profile::Go || self.ledger.left() >= need {
+            return;
+        }
+        // Exactly what was booked: the `Text` slots, each chunk's cost, the profile's capacity.
+        let mut booked = self.text_slots * std::mem::size_of::<Text>();
+        for t in std::mem::take(&mut self.info.text) {
+            booked += t.data.len().max(MIN_TEXT);
+        }
+        if let Some(e) = self.info.exif.take() {
+            booked += e.len();
+        }
+        if let Some(i) = self.info.iccp.take() {
+            booked += i.name.len() + i.profile.capacity();
+        }
+        self.ledger.release(booked);
+        self.meta_used = 0;
+        self.text_slots = 0;
     }
 
     // ---- Go profile -------------------------------------------------------------------------
@@ -463,7 +487,10 @@ impl Eng<'_> {
                 self.info.apng = meta::actl(data);
             }
             b"iCCP" if early && self.info.iccp.is_none() => self.iccp(data)?,
-            b"eXIf" if self.info.exif.is_none() && data.len() >= 2 => {
+            b"eXIf"
+                if self.info.exif.is_none()
+                    && (data.starts_with(b"II") || data.starts_with(b"MM")) =>
+            {
                 if self.meta_charge(data.len())? {
                     match self.keep(data) {
                         Ok(v) => self.info.exif = Some(v),
