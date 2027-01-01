@@ -1259,3 +1259,46 @@ fn go_profile_drops_text_to_make_room_for_plte_and_trns() {
         assert_eq!(kept, Ok((256, true)), "tEXt of {n}");
     }
 }
+
+#[test]
+fn invalid_ancillary_chunks_are_dropped() {
+    let stream = zlib(b"v");
+    let text = |len: usize, head: &[u8]| [&vec![b'k'; len][..], head, &stream].concat();
+    for p in BOTH {
+        let info = |chunk: (&'static [u8; 4], Vec<u8>)| {
+            let data = build(&[
+                (b"IHDR", ihdr(1, 1, 8, 0, 0)),
+                chunk,
+                (b"IDAT", zlib(&[0, 0])),
+                (b"IEND", vec![]),
+            ]);
+            run(&data, Format::Native, p).unwrap().0
+        };
+        for (len, kept) in [(0, 0), (1, 1), (79, 1), (80, 0)] {
+            let ztxt = info((b"zTXt", text(len, b"\0\0")));
+            assert_eq!(ztxt.text.len(), kept, "zTXt keyword of {len}, {p:?}");
+            let itxt = info((b"iTXt", text(len, b"\0\x01\0\0\0")));
+            assert_eq!(itxt.text.len(), kept, "iTXt keyword of {len}, {p:?}");
+        }
+        for (exif, kept) in [
+            (&b"II*\0"[..], true),
+            (b"MM\0*", true),
+            (b"IM\0*", false),
+            (b"MI*\0", false),
+            (b"garbage", false),
+            (b"I", false),
+        ] {
+            let got = info((b"eXIf", exif.to_vec())).exif;
+            assert_eq!(got.is_some(), kept, "eXIf {exif:?}, {p:?}");
+        }
+        for (gamma, kept) in [
+            (15, false),
+            (16, true),
+            (625_000_000, true),
+            (625_000_001, false),
+        ] {
+            let got = info((b"gAMA", u32::to_be_bytes(gamma).to_vec())).gamma;
+            assert_eq!(got.is_some(), kept, "gAMA {gamma}, {p:?}");
+        }
+    }
+}

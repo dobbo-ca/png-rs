@@ -97,3 +97,7 @@ As libpng 1.6.44's `png_read_info` / `png_read_end` (`pngrutil.c`, `pngset.c`):
   alpha, or (indexed) before PLTE or longer than the palette. For an RGB image a PLTE that comes
   after the tRNS cancels the colour key (`num_trans = 0`): `Info::trns` still holds the chunk, but
   `Info::has_trns` is false and the Eight output has no alpha channel.
+- Two checks of chunks that only fill `Info` are looser than libpng 1.6.44. An iCCP profile is
+  kept if it has at least 132 bytes and its first four give its length; libpng also checks the rest
+  of the header and the tag table. cHRM is checked as libpng 1.5 does; 1.6.44 also drops end points
+  that it cannot invert.

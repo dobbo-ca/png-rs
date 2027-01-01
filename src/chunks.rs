@@ -487,7 +487,10 @@ impl Eng<'_> {
                 self.info.apng = meta::actl(data);
             }
             b"iCCP" if early && self.info.iccp.is_none() => self.iccp(data)?,
-            b"eXIf" if self.info.exif.is_none() && data.len() >= 2 => {
+            b"eXIf"
+                if self.info.exif.is_none()
+                    && (data.starts_with(b"II") || data.starts_with(b"MM")) =>
+            {
                 if self.meta_charge(data.len())? {
                     match self.keep(data) {
                         Ok(v) => self.info.exif = Some(v),
